@@ -39,7 +39,7 @@ function renderMath(latex: string, displayMode: boolean): string {
   const html = renderMarkdownMath(latex, displayMode)
   // 共享公式函数在异常时返回原文；此处的 HTML sink 必须将该 fallback 转义。
   const safeHtml = html === latex ? markdown.utils.escapeHtml(latex) : html
-  return `<span class="live-markdown-table-math${displayMode ? ' is-display' : ''}">${safeHtml}</span>`
+  return `<span class="live-markdown-table-math${displayMode ? ' is-display scrollbar-thin' : ''}">${safeHtml}</span>`
 }
 
 markdown.renderer.rules.table_math = (tokens, index) => {

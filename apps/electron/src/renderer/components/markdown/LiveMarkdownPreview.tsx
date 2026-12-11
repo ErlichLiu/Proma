@@ -508,7 +508,7 @@ class MathWidget extends LiveMarkdownBlockWidget {
   override eq(other: MathWidget): boolean { return this.from === other.from && this.latex === other.latex }
   override toDOM(view: EditorView): HTMLElement {
     const wrapper = document.createElement('div')
-    wrapper.className = 'live-markdown-math-block'
+    wrapper.className = 'live-markdown-math-block scrollbar-thin'
     wrapper.dataset.liveMarkdownBlockFrom = String(this.from)
     wrapper.innerHTML = renderMarkdownMath(this.latex, true)
     this.observeSize(wrapper, view)

@@ -408,7 +408,7 @@ function renderXlsxTable(rows: string[][]): string {
     return `<tr><th class="office-row-heading">${rowIndex + 1}</th>${cells}</tr>`
   }).join('')
 
-  return `<div class="office-table-wrap"><table><thead><tr><th></th>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`
+  return `<div class="office-table-wrap scrollbar-thin"><table><thead><tr><th></th>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table></div>`
 }
 
 function convertXlsxToHtml(filePath: string, resolvedPath: string): OfficePreviewResult {
@@ -625,7 +625,12 @@ export async function preparePdfPreview(filePath: string, basePaths?: string[]):
 <html><head><meta charset="utf-8">
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { background: transparent; overflow: auto; padding: 16px; }
+  body { background: transparent; overflow: auto; padding: 16px; scrollbar-width: thin; scrollbar-color: rgba(128,128,128,0.4) transparent; }
+  body::-webkit-scrollbar { width: 6px; height: 6px; }
+  body::-webkit-scrollbar-track { background: transparent; }
+  body::-webkit-scrollbar-thumb { background-color: rgba(128,128,128,0.4); border-radius: 3px; }
+  body::-webkit-scrollbar-thumb:hover { background-color: rgba(128,128,128,0.6); }
+  body::-webkit-scrollbar-corner { background: transparent; }
   #c { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: fit-content; min-width: 100%; }
   #c canvas { box-shadow: 0 2px 8px rgba(0,0,0,0.15); margin: 0 auto; display: block; }
   .loading { color: #888; font: 12px/1.5 system-ui; padding: 40px; text-align: center; width: 100%; }

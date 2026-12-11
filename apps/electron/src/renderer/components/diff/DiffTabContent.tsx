@@ -41,6 +41,7 @@ import { initShortcutRegistry } from '@/lib/shortcut-registry'
 import { DiffView } from './DiffView'
 import { LiveMarkdownEditor, type LiveMarkdownEditorHandle, type LiveMarkdownTextSelection } from '@/components/markdown/LiveMarkdownEditor'
 import { createLiveMarkdownImageResolver } from '@/components/markdown/live-markdown-media'
+import { computeImageFitScale } from './image-fit'
 import { getPreviewCandidateBasePaths, isAbsoluteFilePath } from './preview-open-path'
 import { DefaultAppOpenButton } from './DefaultAppOpenButton'
 import { UnsupportedFilePreview } from './UnsupportedFilePreview'
@@ -332,10 +333,11 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
   const pdfIframeRef = React.useRef<HTMLIFrameElement>(null)
   const [imagePath, setImagePath] = React.useState('')
   const [imageDataUrl, setImageDataUrl] = React.useState('')
-  // 默认 25%：预览面板空间有限，先展示缩略全貌，用户可手动放大查看细节
-  const [imageZoom, setImageZoom] = React.useState(0.25)
+  // 图片默认按容器尺寸等比适配（见下方 fit effect）；用户手动缩放后切换为 manual。
+  const [imageZoom, setImageZoom] = React.useState(1)
   const [imageNaturalSize, setImageNaturalSize] = React.useState({ w: 0, h: 0 })
   const imageContainerRef = React.useRef<HTMLDivElement>(null)
+  const imageZoomModeRef = React.useRef<'fit' | 'manual'>('fit')
   const imageDragging = React.useRef(false)
   const imageDragStart = React.useRef({ x: 0, y: 0, scrollLeft: 0, scrollTop: 0 })
   const scrollContainerRef = React.useRef<HTMLDivElement>(null)
@@ -649,7 +651,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
     setPdfZoom(100)
     setImagePath('')
     setImageDataUrl('')
-    setImageZoom(0.25)
+    setImageZoom(1)
     setImageNaturalSize({ w: 0, h: 0 })
     setLoading(!isLegacyOffice)
     setMarkdownEditing(Boolean((isMarkdown || nextEditorState.editing) && isEditableText && !readOnly))
@@ -666,12 +668,46 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
     const handler = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
+        imageZoomModeRef.current = 'manual'
         setImageZoom((z) => Math.max(0.1, Math.min(5, z * (e.deltaY < 0 ? 1.04 : 1 / 1.04))))
       }
     }
     el.addEventListener('wheel', handler, { passive: false })
     return () => el.removeEventListener('wheel', handler)
   }, [isImage, imageDataUrl])
+
+  // 切换图片时重置为「适应容器」模式
+  React.useLayoutEffect(() => {
+    imageZoomModeRef.current = 'fit'
+  }, [imageDataUrl])
+
+  // 图片默认按容器可用尺寸等比适配（fit）：
+  // 让默认状态下 scrollWidth/scrollHeight 不超过容器，避免大图按自然尺寸比例打开时
+  // 底部和右侧出现多余的滚动条；只有用户主动放大到超过容器时才需要滚动。
+  React.useLayoutEffect(() => {
+    if (!isImage || !imageDataUrl) return
+    const el = imageContainerRef.current
+    if (!el) return
+    const updateFit = () => {
+      if (imageZoomModeRef.current !== 'fit') return
+      const { w, h } = imageNaturalSize
+      if (w <= 0 || h <= 0) return
+      const style = getComputedStyle(el)
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0)
+      // clientWidth/Height 包含 padding、不包含滚动条；减去 padding 即图片可用区域
+      const availW = el.clientWidth - padX
+      const availH = el.clientHeight - padY
+      if (availW <= 0 || availH <= 0) return
+      const next = computeImageFitScale(w, h, availW, availH)
+      if (next === null) return
+      setImageZoom((prev) => (Math.abs(prev - next) < 0.0001 ? prev : next))
+    }
+    updateFit()
+    const observer = new ResizeObserver(updateFit)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [isImage, imageDataUrl, imageNaturalSize])
 
   // 监听 PDF iframe 发回的缩放百分比
   React.useEffect(() => {
@@ -798,7 +834,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
       setPdfZoom(100)
       setImagePath(cached.imagePath ?? '')
       setImageDataUrl(cached.imageDataUrl ?? '')
-      setImageZoom(0.25)
+      setImageZoom(1)
       setImageNaturalSize({ w: 0, h: 0 })
       setLoading(false)
       return // 缓存命中，直接返回，不执行 load()
@@ -821,7 +857,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
         setPdfZoom(100)
         setImagePath('')
         setImageDataUrl('')
-        setImageZoom(0.25)
+        setImageZoom(1)
         setImageNaturalSize({ w: 0, h: 0 })
         lastNewContentRef.current = ''
         lastOldContentRef.current = ''
@@ -1889,7 +1925,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
                 <iframe
                   ref={pdfIframeRef}
                   src={pdfSrc}
-                  className="w-full h-full border-0"
+                  className="block w-full h-full border-0"
                   title={filePath.split('/').pop() || 'PDF'}
                 />
               </div>
@@ -1901,18 +1937,18 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
                   <button
                     type="button"
                     className="w-6 h-6 rounded border border-border/30 flex items-center justify-center text-sm text-muted-foreground hover:bg-muted/50"
-                    onClick={() => setImageZoom((z) => Math.max(0.1, z / 1.5))}
+                    onClick={() => { imageZoomModeRef.current = 'manual'; setImageZoom((z) => Math.max(0.1, z / 1.5)) }}
                   >−</button>
                   <span className="text-xs text-muted-foreground min-w-[40px] text-center font-mono">{Math.round(imageZoom * 100)}%</span>
                   <button
                     type="button"
                     className="w-6 h-6 rounded border border-border/30 flex items-center justify-center text-sm text-muted-foreground hover:bg-muted/50"
-                    onClick={() => setImageZoom((z) => Math.min(5, z * 1.5))}
+                    onClick={() => { imageZoomModeRef.current = 'manual'; setImageZoom((z) => Math.min(5, z * 1.5)) }}
                   >+</button>
                 </div>
                 <div
                   ref={imageContainerRef}
-                  className="h-full overflow-auto p-4 pt-12"
+                  className="h-full overflow-auto p-4 pt-12 scrollbar-thin"
                   style={{ cursor: imageZoom > 1 ? (imageDragging.current ? 'grabbing' : 'grab') : 'default' }}
                   onMouseDown={(e) => {
                     if (imageZoom <= 1 || e.button !== 0) return
@@ -1944,7 +1980,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
                         const img = e.currentTarget
                         setImageNaturalSize({ w: img.naturalWidth, h: img.naturalHeight })
                       }}
-                      style={{ width: imageNaturalSize.w > 0 ? imageNaturalSize.w * imageZoom : '100%', height: imageNaturalSize.h > 0 ? imageNaturalSize.h * imageZoom : 'auto', maxWidth: imageZoom <= 1 ? '100%' : 'none' }}
+                      style={{ width: imageNaturalSize.w > 0 ? imageNaturalSize.w * imageZoom : '100%', height: imageNaturalSize.h > 0 ? imageNaturalSize.h * imageZoom : 'auto', maxWidth: imageZoom <= 1 ? '100%' : 'none', maxHeight: imageZoom <= 1 ? '100%' : 'none', objectFit: 'contain' }}
                     />
                   </div>
                 </div>
@@ -1969,7 +2005,7 @@ export function DiffTabContent({ filePath, dirPath, sessionId, gitRoot, previewO
               htmlPreviewUrl ? (
                 <iframe
                   src={htmlPreviewUrl}
-                  className="h-full w-full border-0 bg-white"
+                  className="block h-full w-full border-0 bg-white"
                   title={`${filePath.split('/').pop() || 'HTML'} 渲染预览`}
                   sandbox="allow-scripts allow-forms"
                   referrerPolicy="no-referrer"
